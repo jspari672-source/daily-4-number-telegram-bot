@@ -28,11 +28,26 @@ if not ADMIN_IDS:
 bot = telebot.TeleBot(TOKEN)
 TZ = ZoneInfo("Asia/Kolkata")
 DB = "algo_bot.db"
-DAILY_COUNT = 5  # Roz 5 alag-alag single open numbers (0-9) + 5 Jodi numbers
+DAILY_COUNT = 5  # 5 Open + 5 Close + 5 Matching Jodi
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger(__name__)
 
+# Complete A-to-Z Knowledge: 0-9 Open, 0-9 Close, and 00-99 (100 Jodis)
+OPEN_DIGITS = list(range(10))
+CLOSE_DIGITS = list(range(10))
+ALL_JODIS = [f"{o}{c}" for o in OPEN_DIGITS for c in CLOSE_DIGITS]
+
+# Recent Chart History (latest result at the end: 21-12-2026 = "46")
+CHART_HISTORY = [
+    "78", "92", "30", "92", "69", "65",
+    "79", "39", "67", "71", "74", "80",
+    "56", "63", "11", "45", "37", "82",
+    "31", "67", "01", "77", "74", "66",
+    "62", "50", "84", "62", "83", "99",
+    "05", "20", "51", "44", "88", "88",
+    "46",
+]
 
 # ==================================
 # DATABASE
@@ -56,12 +71,21 @@ def init_db():
             CREATE TABLE IF NOT EXISTS daily_numbers (
                 day TEXT PRIMARY KEY,
                 numbers TEXT NOT NULL,
+                closes TEXT,
                 jodis TEXT
             )
         """)
 
-        # Purane database mein agar 'jodis' column na ho toh safe tarike se add karo
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS real_results (
+                day TEXT PRIMARY KEY,
+                jodi TEXT NOT NULL
+            )
+        """)
+
         cols = [r[1] for r in con.execute("PRAGMA table_info(daily_numbers)").fetchall()]
+        if "closes" not in cols:
+            con.execute("ALTER TABLE daily_numbers ADD COLUMN closes TEXT")
         if "jodis" not in cols:
             con.execute("ALTER TABLE daily_numbers ADD COLUMN jodis TEXT")
 
@@ -75,13 +99,24 @@ def yesterday_key(day_str=None):
     return (base - timedelta(days=1)).strftime("%Y-%m-%d")
 
 
-def generate_jodis(open_digits):
-    """Har open single digit ke saath ek random close digit (0-9) jod kar 2-digit Jodi banata hai."""
-    jodis = []
-    for d in open_digits:
-        close_d = random.randint(0, 9)
-        jodis.append(f"{d}{close_d}")
-    return jodis
+def get_full_history():
+    combined = list(CHART_HISTORY)
+    with connect_db() as con:
+        rows = con.execute("SELECT jodi FROM real_results ORDER BY day ASC").fetchall()
+        for (jodi,) in rows:
+            if jodi in ALL_JODIS:
+                combined.append(jodi)
+    return combined
+
+
+def get_last_real_jodi():
+    with connect_db() as con:
+        row = con.execute(
+            "SELECT day, jodi FROM real_results ORDER BY day DESC LIMIT 1"
+        ).fetchone()
+        if row:
+            return row[0], row[1]
+    return "21-12-2026", CHART_HISTORY[-1]
 
 
 def get_numbers(day=None):
@@ -89,85 +124,98 @@ def get_numbers(day=None):
 
     with connect_db() as con:
         row = con.execute(
-            "SELECT numbers, jodis FROM daily_numbers WHERE day=?",
+            "SELECT numbers, closes, jodis FROM daily_numbers WHERE day=?",
             (day,)
         ).fetchone()
 
-        if row and row[0]:
+        if row and row[0] and row[1] and row[2]:
             open_nums = [int(x) for x in row[0].split(",") if x.strip().isdigit()]
-            if row[1]:
-                jodi_list = [x.strip() for x in row[1].split(",") if x.strip()]
-            else:
-                jodi_list = generate_jodis(open_nums)
-                con.execute(
-                    "UPDATE daily_numbers SET jodis=? WHERE day=?",
-                    (",".join(jodi_list), day)
-                )
-            return open_nums, jodi_list
+            close_nums = [int(x) for x in row[1].split(",") if x.strip().isdigit()]
+            jodi_list = [x.strip() for x in row[2].split(",") if x.strip()]
+            return open_nums, close_nums, jodi_list
 
-        # 1. Kal (pichle din) ke 5 open numbers exclude karo
+    exclude_open = set()
+    exclude_close = set()
+
+    with connect_db() as con:
         prev_day = yesterday_key(day)
         prev_row = con.execute(
-            "SELECT numbers FROM daily_numbers WHERE day=?",
+            "SELECT numbers, closes FROM daily_numbers WHERE day=?",
             (prev_day,)
         ).fetchone()
+        if prev_row:
+            if prev_row[0]:
+                exclude_open.update(int(x) for x in prev_row[0].split(",") if x.strip().isdigit())
+            if prev_row[1]:
+                exclude_close.update(int(x) for x in prev_row[1].split(",") if x.strip().isdigit())
 
-        exclude = set()
-        if prev_row and prev_row[0]:
-            exclude = {int(x) for x in prev_row[0].split(",") if x.strip().isdigit()}
+    _, last_jodi = get_last_real_jodi()
+    if len(last_jodi) == 2 and last_jodi.isdigit():
+        exclude_open.add(int(last_jodi[0]))
+        exclude_close.add(int(last_jodi[1]))
 
-        # 2. Pichle 7 din ki frequency count (kam aaye hue digits ko thodi priority)
-        freq = {n: 0 for n in range(10)}
-        recent_rows = con.execute("""
-            SELECT numbers FROM daily_numbers
-            ORDER BY day DESC
-            LIMIT 7
-        """).fetchall()
-        for (nums_str,) in recent_rows:
-            for x in nums_str.split(","):
-                if x.strip().isdigit():
-                    val = int(x)
-                    if 0 <= val <= 9:
-                        freq[val] += 1
+    history_list = get_full_history()
+    open_freq = {n: 0 for n in OPEN_DIGITS}
+    close_freq = {n: 0 for n in CLOSE_DIGITS}
+    for jodi in history_list:
+        if len(jodi) == 2 and jodi.isdigit():
+            open_freq[int(jodi[0])] += 1
+            close_freq[int(jodi[1])] += 1
 
-        # 3. Kal ke numbers hata kar bache hue 0-9 digits ka pool
-        pool = [n for n in range(10) if n not in exclude]
-        if len(pool) < DAILY_COUNT:
-            pool = list(range(10))
+    # 5 Unique Open Digits
+    open_pool = [n for n in OPEN_DIGITS if n not in exclude_open]
+    if len(open_pool) < DAILY_COUNT:
+        open_pool = list(OPEN_DIGITS)
+    random.shuffle(open_pool)
+    open_pool.sort(key=lambda n: open_freq[n])
+    open_nums = sorted(open_pool[:DAILY_COUNT])
 
-        # Random shuffle + least-used sorting for balanced daily rotation
-        random.shuffle(pool)
-        pool.sort(key=lambda n: freq.get(n, 0))
-        open_nums = sorted(pool[:DAILY_COUNT])
+    # 5 Unique Close Digits
+    close_pool = [n for n in CLOSE_DIGITS if n not in exclude_close]
+    if len(close_pool) < DAILY_COUNT:
+        close_pool = list(CLOSE_DIGITS)
+    random.shuffle(close_pool)
+    close_pool.sort(key=lambda n: close_freq[n])
+    close_nums = sorted(close_pool[:DAILY_COUNT])
 
-        # Har open digit se matching Jodi banao (e.g. 5 -> 53)
-        jodi_list = generate_jodis(open_nums)
+    # 5 Matching Jodi (First digit = Open, Second digit = Close)
+    close_shuffled = close_nums[:]
+    random.shuffle(close_shuffled)
+    jodi_list = [f"{o}{c}" for o, c in zip(open_nums, close_shuffled)]
 
-        numbers_text = ",".join(map(str, open_nums))
-        jodis_text = ",".join(jodi_list)
+    with connect_db() as con:
         con.execute(
-            "INSERT INTO daily_numbers(day, numbers, jodis) VALUES(?,?,?)",
-            (day, numbers_text, jodis_text)
+            """
+            INSERT OR REPLACE INTO daily_numbers(day, numbers, closes, jodis)
+            VALUES(?,?,?,?)
+            """,
+            (
+                day,
+                ",".join(map(str, open_nums)),
+                ",".join(map(str, close_nums)),
+                ",".join(jodi_list),
+            )
         )
 
-        return open_nums, jodi_list
+    return open_nums, close_nums, jodi_list
 
 
-def format_open_and_jodi(open_nums, jodi_list):
+def format_open_close_jodi(open_nums, close_nums, jodi_list):
     open_line = "  |  ".join(str(n) for n in open_nums)
+    close_line = "  |  ".join(str(n) for n in close_nums)
     jodi_line = "  |  ".join(j for j in jodi_list)
-    pair_lines = "\n".join(f"🔹 {o}  ➜  {j}" for o, j in zip(open_nums, jodi_list))
+    pair_lines = "\n".join(f"🔹 Open {o}  ➜  Jodi {j}" for o, j in zip(open_nums, jodi_list))
     return (
-        f"🎯 Single Open:  {open_line}\n"
-        f"🔥 Jodi Numbers:  {jodi_line}\n\n"
+        f"🎯 Open (5):   {open_line}\n"
+        f"🔒 Close (5):  {close_line}\n"
+        f"🔥 Jodi (5):   {jodi_line}\n\n"
         f"{pair_lines}"
     )
 
 
 def is_available():
     now = datetime.now(TZ)
-    # weekday(): Monday=0 ... Saturday=5, Sunday=6
-    return now.weekday() <= 5 and 10 <= now.hour < 24
+    return now.weekday() <= 5 and 10 <= now.hour < 13
 
 
 # ==================================
@@ -220,14 +268,16 @@ def send_to_all(message):
 
 
 def daily_message():
-    open_nums, jodi_list = get_numbers()
+    open_nums, close_nums, jodi_list = get_numbers()
+    last_day, last_jodi = get_last_real_jodi()
 
     return (
-        "🎯 DAILY 5 OPEN + JODI ALGO BOT\n\n"
-        f"📅 Date: {datetime.now(TZ).strftime('%d-%m-%Y')}\n\n"
-        f"{format_open_and_jodi(open_nums, jodi_list)}\n\n"
-        "✅ Unique open digits (non-repeating from yesterday)\n"
-        "⏰ Valid: Mon-Sat | 10 AM - 12 AM IST\n"
+        "🎯 DAILY 5 OPEN | CLOSE | JODI BOT\n\n"
+        f"📅 Date: {datetime.now(TZ).strftime('%d-%m-%Y')}\n"
+        f"📌 Last Result ({last_day}): {last_jodi}\n\n"
+        f"{format_open_close_jodi(open_nums, close_nums, jodi_list)}\n\n"
+        "✅ 00-99 Chart-balanced & non-repeating\n"
+        "⏰ Time: Mon-Sat | 10:00 AM - 1:00 PM IST\n"
         "❤️ Have a nice day!"
     )
 
@@ -239,14 +289,13 @@ def daily_message():
 @bot.message_handler(commands=["start"])
 def start(message):
     add_subscriber(message.chat)
-
     bot.reply_to(
         message,
-        "🎉 Welcome to Daily 5 Open + Jodi Algo Bot!\n\n"
-        "Aap successfully subscribe ho gaye hain.\n"
-        "Monday se Saturday roz subah 10:00-11:00 AM IST ke beech 5 single open numbers aur 5 matching Jodi numbers automatically milenge.\n\n"
-        "/today - Today's Open + Jodi numbers\n"
-        "/history - Previous 7 days\n"
+        "🎉 Welcome to Daily 5 Open + Close + Jodi Bot!\n\n"
+        "Monday se Saturday roz subah 10:00 AM - 1:00 PM IST ke beech 5 Open, 5 Close aur 5 Matching Jodi milenge.\n\n"
+        "/today - Today's numbers\n"
+        "/history - Last 7 days\n"
+        "/chartstats - 00-99 chart & frequency summary\n"
         "/status - Bot status\n"
         "/stop - Stop daily messages"
     )
@@ -262,8 +311,7 @@ def today(message):
     if not is_available():
         bot.reply_to(
             message,
-            "⏳ Today's numbers subah 10:00 AM se available honge.\n"
-            "Time: India Standard Time (IST)"
+            "⏳ Today's numbers subah 10:00 AM - 1:00 PM IST ke beech available honge."
         )
         return
 
@@ -274,7 +322,7 @@ def today(message):
 def history(message):
     with connect_db() as con:
         rows = con.execute("""
-            SELECT day, numbers, jodis
+            SELECT day, numbers, closes, jodis
             FROM daily_numbers
             ORDER BY day DESC
             LIMIT 7
@@ -284,14 +332,34 @@ def history(message):
         bot.reply_to(message, "Abhi history available nahi hai.")
         return
 
-    output = "📚 OPEN + JODI HISTORY (Last 7 Days)\n\n"
-
-    for day, numbers, jodis in rows:
-        open_fmt = " | ".join(f"{int(n)}" for n in numbers.split(",") if n.strip().isdigit())
-        jodi_fmt = " | ".join(j.strip() for j in jodis.split(",") if j.strip()) if jodis else "-"
-        output += f"📅 {day}\n   Open: {open_fmt}\n   Jodi: {jodi_fmt}\n\n"
-
+    output = "📚 HISTORY (Last 7 Days)\n\n"
+    for day, numbers, closes, jodis in rows:
+        output += f"📅 {day}\n   Open: {numbers}\n   Close: {closes or '-'}\n   Jodi: {jodis or '-'}\n\n"
     bot.reply_to(message, output)
+
+
+@bot.message_handler(commands=["chartstats"])
+def chartstats(message):
+    history_list = get_full_history()
+    last_day, last_jodi = get_last_real_jodi()
+    open_freq = {n: 0 for n in OPEN_DIGITS}
+    close_freq = {n: 0 for n in CLOSE_DIGITS}
+    for j in history_list:
+        if len(j) == 2 and j.isdigit():
+            open_freq[int(j[0])] += 1
+            close_freq[int(j[1])] += 1
+
+    open_sorted = " | ".join(f"{k}:{v}" for k, v in sorted(open_freq.items(), key=lambda x: x[1]))
+    close_sorted = " | ".join(f"{k}:{v}" for k, v in sorted(close_freq.items(), key=lambda x: x[1]))
+
+    bot.reply_to(
+        message,
+        f"📊 00-99 CHART STATS\n\n"
+        f"📁 Total results tracked: {len(history_list)}\n"
+        f"📌 Last result ({last_day}): {last_jodi}\n\n"
+        f"Open count (low➜high):\n{open_sorted}\n\n"
+        f"Close count (low➜high):\n{close_sorted}"
+    )
 
 
 @bot.message_handler(commands=["status"])
@@ -301,32 +369,14 @@ def status(message):
         "🟢 BOT STATUS: ONLINE\n"
         "⏰ Timezone: Asia/Kolkata\n"
         "📅 Days: Monday - Saturday\n"
-        "🕙 Daily broadcast: 10:00 AM - 11:00 AM IST\n"
-        "🔄 New 5 Open + 5 Jodi: Every midnight"
+        "🕙 Broadcast: 10:00 AM - 1:00 PM IST"
     )
 
 
 @bot.message_handler(commands=["stop"])
 def stop(message):
     remove_subscriber(message.chat.id)
-
-    bot.reply_to(
-        message,
-        "Daily messages stopped.\n"
-        "Dobara subscribe karne ke liye /start bhejein."
-    )
-
-
-@bot.message_handler(commands=["help"])
-def help_command(message):
-    bot.reply_to(
-        message,
-        "/start - Subscribe\n"
-        "/today - Today's 5 Open + 5 Jodi numbers\n"
-        "/history - Previous 7 days\n"
-        "/status - Bot status\n"
-        "/stop - Unsubscribe"
-    )
+    bot.reply_to(message, "Daily messages stopped. Dobara chalu karne ke liye /start bhejein.")
 
 
 # ==================================
@@ -337,22 +387,30 @@ def is_admin(message):
     return message.from_user.id in ADMIN_IDS
 
 
-@bot.message_handler(commands=["stats"])
-def stats(message):
+@bot.message_handler(commands=["result"])
+def save_result(message):
     if not is_admin(message):
         return
 
+    parts = message.text.strip().split()
+    if len(parts) < 2 or not (parts[1].isdigit() and len(parts[1]) == 2):
+        bot.reply_to(message, "Usage: /result 42\n(00 se 99 tak koi 2-digit jodi likhein)")
+        return
+
+    jodi = parts[1]
+    day = today_key()
     with connect_db() as con:
-        count = con.execute(
-            "SELECT COUNT(*) FROM subscribers WHERE active=1"
-        ).fetchone()[0]
+        con.execute(
+            "INSERT OR REPLACE INTO real_results(day, jodi) VALUES(?,?)",
+            (day, jodi)
+        )
 
     bot.reply_to(
         message,
-        f"👑 ADMIN PANEL\n\n"
-        f"👥 Active subscribers: {count}\n"
-        f"📅 Date: {today_key()}\n"
-        f"🟢 Bot is running"
+        f"✅ Asli result save ho gaya!\n"
+        f"📅 Date: {day}\n"
+        f"📌 Jodi: {jodi} (Open: {jodi[0]} | Close: {jodi[1]})\n\n"
+        f"Kal ke signal mein bot ise yaad rakh kar balance karega."
     )
 
 
@@ -360,103 +418,49 @@ def stats(message):
 def sendnow(message):
     if not is_admin(message):
         return
-
     sent, failed = send_to_all(daily_message())
-
-    bot.reply_to(
-        message,
-        f"📤 Broadcast complete\n"
-        f"✅ Sent: {sent}\n"
-        f"❌ Failed: {failed}"
-    )
-
-
-@bot.message_handler(commands=["broadcast"])
-def broadcast(message):
-    if not is_admin(message):
-        return
-
-    parts = message.text.split(" ", 1)
-
-    if len(parts) < 2 or not parts[1].strip():
-        bot.reply_to(
-            message,
-            "Usage:\n/broadcast Your message here"
-        )
-        return
-
-    sent, failed = send_to_all(parts[1])
-
-    bot.reply_to(
-        message,
-        f"📢 Broadcast complete\n"
-        f"✅ Sent: {sent}\n"
-        f"❌ Failed: {failed}"
-    )
+    bot.reply_to(message, f"📤 Broadcast complete\n✅ Sent: {sent}\n❌ Failed: {failed}")
 
 
 # ==================================
-# AUTOMATIC DAILY TASKS
+# AUTOMATIC DAILY TASKS & START
 # ==================================
 
 def midnight_update():
-    open_nums, jodi_list = get_numbers()
-
-    log.info(
-        "New 5 Open + 5 Jodi created for %s: Open=%s Jodi=%s",
-        today_key(),
-        open_nums,
-        jodi_list
-    )
+    open_nums, close_nums, jodi_list = get_numbers()
+    log.info("Generated for %s: Open=%s Close=%s Jodi=%s", today_key(), open_nums, close_nums, jodi_list)
 
 
 def morning_broadcast():
-    message = daily_message()
-    sent, failed = send_to_all(message)
+    msg = daily_message()
+    for admin_id in ADMIN_IDS:
+        try:
+            bot.send_message(admin_id, msg)
+        except Exception as e:
+            log.warning("Admin send failed: %s", e)
+    sent, failed = send_to_all(msg)
+    log.info("Daily broadcast: sent=%s failed=%s", sent, failed)
 
-    log.info(
-        "Daily broadcast: sent=%s failed=%s",
-        sent,
-        failed
-    )
-
-
-# ==================================
-# START BOT
-# ==================================
 
 init_db()
 midnight_update()
 
+# GitHub Actions par run hote hi seedha Telegram par bhej kar exit karo
+if os.getenv("GITHUB_ACTIONS") == "true":
+    morning_broadcast()
+    print("Direct broadcast sent via GitHub Actions!")
+    raise SystemExit(0)
+
 scheduler = BackgroundScheduler(timezone=TZ)
-
 scheduler.add_job(
-    midnight_update,
-    "cron",
-    day_of_week="mon-sat",
-    hour=0,
-    minute=0,
-    id="midnight_update",
-    replace_existing=True,
-    misfire_grace_time=3600
+    midnight_update, "cron", day_of_week="mon-sat", hour=0, minute=0,
+    id="midnight_update", replace_existing=True, misfire_grace_time=3600
 )
-
 scheduler.add_job(
-    morning_broadcast,
-    "cron",
-    day_of_week="mon-sat",
-    hour=10,
-    minute=0,
-    id="morning_broadcast",
-    replace_existing=True,
-    misfire_grace_time=3600,
-    coalesce=True
+    morning_broadcast, "cron", day_of_week="mon-sat", hour=10, minute=0,
+    id="morning_broadcast", replace_existing=True, misfire_grace_time=10800, coalesce=True
 )
-
 scheduler.start()
 
-print("Daily 5 Open + Jodi Algo Bot is running!")
-print("Timezone: Asia/Kolkata")
-print("Schedule: Mon-Sat | Broadcast: 10:00 AM - 11:00 AM IST")
-
+print("Daily 5 Open | Close | Jodi Bot is running!")
 bot.infinity_polling(skip_pending=True)
