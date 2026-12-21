@@ -1,38 +1,31 @@
-name: Daily 4 Number Algo Bot
+name: Daily 5 Open + Jodi Bot
 
 on:
   schedule:
-    - cron: '0 */5 * * *'
+    # Monday se Saturday, subah 10:00 AM IST = 04:30 UTC
+    - cron: "30 4 * * 1-6"
   workflow_dispatch:
 
-permissions:
-  contents: write
-
 jobs:
-  run-bot:
+  run-daily-bot:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python
+      - name: Setup Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: "3.11"
 
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: |
+          pip install pyTelegramBotAPI apscheduler tzdata
 
-      - name: Run Bot
+      - name: Run bot.py
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           ADMIN_IDS: ${{ secrets.ADMIN_IDS }}
-        run: timeout 17500 python bot.py || true
-
-      - name: Save Database
         run: |
-          git config --local user.email "action@github.com"
-          git config --local user.name "GitHub Action"
-          git add algo_bot.db || true
-          git commit -m "Update algo_bot.db" || exit 0
-          git push
+          timeout 300 python bot.py || true
