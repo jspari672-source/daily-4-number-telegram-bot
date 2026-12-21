@@ -2,7 +2,7 @@ name: Daily 5 Open + Jodi Bot
 
 on:
   schedule:
-    # Monday se Saturday, subah 10:00 AM IST = 04:30 UTC
+    # Monday se Saturday, 10:00 AM IST = 04:30 UTC (10:00 AM - 1:00 PM IST window)
     - cron: "30 4 * * 1-6"
   workflow_dispatch:
 
