@@ -50,7 +50,7 @@ CHART_HISTORY = [
 ]
 
 # Aaj (23-12-2026) ke diye hue 5 Open (no-repeat rotation ke liye)
-LAST_GIVEN_OPEN = [0, 1, 2, 4, 5]
+LAST_GIVEN_OPEN = [0, 2, 3, 7, 9]
 
 
 def calculate_balanced_open(chart_history, last_given_open=None, lookback=18):
