@@ -2,6 +2,7 @@ import os
 import sqlite3
 import random
 import logging
+from collections import Counter
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -28,7 +29,7 @@ if not ADMIN_IDS:
 bot = telebot.TeleBot(TOKEN)
 TZ = ZoneInfo("Asia/Kolkata")
 DB = "algo_bot.db"
-DAILY_COUNT = 5  # 5 Open + 5 Close + 5 Matching Jodi
+DAILY_COUNT = 5  # 5 Open + 5 Close Fallback + 5 Matching Jodi
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger(__name__)
@@ -38,7 +39,7 @@ OPEN_DIGITS = list(range(10))
 CLOSE_DIGITS = list(range(10))
 ALL_JODIS = [f"{o}{c}" for o in OPEN_DIGITS for c in CLOSE_DIGITS]
 
-# Recent Chart History (latest result at the end: 21-12-2026 = "46")
+# Recent Chart History (latest result at the end: 22-12-2026 = "92")
 CHART_HISTORY = [
     "78", "92", "30", "92", "69", "65",
     "79", "39", "67", "71", "74", "80",
@@ -47,6 +48,25 @@ CHART_HISTORY = [
     "62", "50", "84", "62", "83", "99",
     "46", "92",
 ]
+
+# Aaj (23-12-2026) ke diye hue 5 Open (no-repeat rotation ke liye)
+LAST_GIVEN_OPEN = [0, 1, 2, 4, 5]
+
+
+def calculate_balanced_open(chart_history, last_given_open=None, lookback=18):
+    recent_opens = [int(r[0]) for r in chart_history[-lookback:] if len(r) == 2 and r.isdigit()]
+    freq = Counter(recent_opens)
+
+    candidates = []
+    for d in range(10):
+        score = freq.get(d, 0)
+        if last_given_open and d in last_given_open:
+            score += 2
+        candidates.append((score, d))
+
+    candidates.sort(key=lambda x: (x[0], x[1]))
+    return sorted([d for _, d in candidates[:DAILY_COUNT]])
+
 
 # ==================================
 # DATABASE
@@ -115,7 +135,7 @@ def get_last_real_jodi():
         ).fetchone()
         if row:
             return row[0], row[1]
-    return "21-12-2026", CHART_HISTORY[-1]
+    return "22-12-2026", CHART_HISTORY[-1]
 
 
 def get_numbers(day=None):
@@ -133,7 +153,7 @@ def get_numbers(day=None):
             jodi_list = [x.strip() for x in row[2].split(",") if x.strip()]
             return open_nums, close_nums, jodi_list
 
-    exclude_open = set()
+    exclude_open = set(LAST_GIVEN_OPEN)
     exclude_close = set()
 
     with connect_db() as con:
@@ -150,37 +170,30 @@ def get_numbers(day=None):
 
     _, last_jodi = get_last_real_jodi()
     if len(last_jodi) == 2 and last_jodi.isdigit():
-        exclude_open.add(int(last_jodi[0]))
         exclude_close.add(int(last_jodi[1]))
 
     history_list = get_full_history()
-    open_freq = {n: 0 for n in OPEN_DIGITS}
+
+    # 5 Unique Balanced & Non-Repeating Open Digits
+    open_nums = calculate_balanced_open(history_list, last_given_open=exclude_open, lookback=18)
+
+    # Close fallback = same 5 Open digits
+    close_nums = list(open_nums)
+
+    # 5 Matching Jodi (First digit = Open, Second digit = shuffled Close pool)
     close_freq = {n: 0 for n in CLOSE_DIGITS}
     for jodi in history_list:
         if len(jodi) == 2 and jodi.isdigit():
-            open_freq[int(jodi[0])] += 1
             close_freq[int(jodi[1])] += 1
 
-    # 5 Unique Open Digits
-    open_pool = [n for n in OPEN_DIGITS if n not in exclude_open]
-    if len(open_pool) < DAILY_COUNT:
-        open_pool = list(OPEN_DIGITS)
-    random.shuffle(open_pool)
-    open_pool.sort(key=lambda n: open_freq[n])
-    open_nums = sorted(open_pool[:DAILY_COUNT])
-
-    # 5 Unique Close Digits
     close_pool = [n for n in CLOSE_DIGITS if n not in exclude_close]
     if len(close_pool) < DAILY_COUNT:
         close_pool = list(CLOSE_DIGITS)
     random.shuffle(close_pool)
     close_pool.sort(key=lambda n: close_freq[n])
-    close_nums = sorted(close_pool[:DAILY_COUNT])
-
-    # 5 Matching Jodi (First digit = Open, Second digit = Close)
-    close_shuffled = close_nums[:]
-    random.shuffle(close_shuffled)
-    jodi_list = [f"{o}{c}" for o, c in zip(open_nums, close_shuffled)]
+    jodi_close = close_pool[:DAILY_COUNT]
+    random.shuffle(jodi_close)
+    jodi_list = [f"{o}{c}" for o, c in zip(open_nums, jodi_close)]
 
     with connect_db() as con:
         con.execute(
@@ -201,12 +214,11 @@ def get_numbers(day=None):
 
 def format_open_close_jodi(open_nums, close_nums, jodi_list):
     open_line = "  |  ".join(str(n) for n in open_nums)
-    close_line = "  |  ".join(str(n) for n in close_nums)
     jodi_line = "  |  ".join(j for j in jodi_list)
     pair_lines = "\n".join(f"🔹 Open {o}  ➜  Jodi {j}" for o, j in zip(open_nums, jodi_list))
     return (
         f"🎯 Open (5):   {open_line}\n"
-        f"🔒 Close (5):  {close_line}\n"
+        f"🔒 Close Fallback: Same as Open (sirf Open miss hone par)\n"
         f"🔥 Jodi (5):   {jodi_line}\n\n"
         f"{pair_lines}"
     )
@@ -271,11 +283,11 @@ def daily_message():
     last_day, last_jodi = get_last_real_jodi()
 
     return (
-        "🎯 DAILY 5 OPEN | CLOSE | JODI BOT\n\n"
+        "🎯 DAILY 5 OPEN | JODI BOT\n\n"
         f"📅 Date: {datetime.now(TZ).strftime('%d-%m-%Y')}\n"
         f"📌 Last Result ({last_day}): {last_jodi}\n\n"
         f"{format_open_close_jodi(open_nums, close_nums, jodi_list)}\n\n"
-        "✅ 00-99 Chart-balanced & non-repeating\n"
+        "✅ Open pass = STOP | Miss = Same 5 Close\n"
         "⏰ Time: Mon-Sat | 10:00 AM - 1:00 PM IST\n"
         "❤️ Have a nice day!"
     )
@@ -290,8 +302,9 @@ def start(message):
     add_subscriber(message.chat)
     bot.reply_to(
         message,
-        "🎉 Welcome to Daily 5 Open + Close + Jodi Bot!\n\n"
-        "Monday se Saturday roz subah 10:00 AM - 1:00 PM IST ke beech 5 Open, 5 Close aur 5 Matching Jodi milenge.\n\n"
+        "🎉 Welcome to Daily 5 Open + Jodi Bot!\n\n"
+        "Monday se Saturday roz subah 10:00 AM - 1:00 PM IST ke beech 5 Open aur 5 Matching Jodi milenge.\n"
+        "Open pass hone par rukna hai; miss hone par wahi 5 digits Close mein.\n\n"
         "/today - Today's numbers\n"
         "/history - Last 7 days\n"
         "/chartstats - 00-99 chart & frequency summary\n"
@@ -333,7 +346,7 @@ def history(message):
 
     output = "📚 HISTORY (Last 7 Days)\n\n"
     for day, numbers, closes, jodis in rows:
-        output += f"📅 {day}\n   Open: {numbers}\n   Close: {closes or '-'}\n   Jodi: {jodis or '-'}\n\n"
+        output += f"📅 {day}\n   Open: {numbers}\n   Close Fallback: Same as Open\n   Jodi: {jodis or '-'}\n\n"
     bot.reply_to(message, output)
 
 
@@ -427,7 +440,7 @@ def sendnow(message):
 
 def midnight_update():
     open_nums, close_nums, jodi_list = get_numbers()
-    log.info("Generated for %s: Open=%s Close=%s Jodi=%s", today_key(), open_nums, close_nums, jodi_list)
+    log.info("Generated for %s: Open=%s CloseFallback=%s Jodi=%s", today_key(), open_nums, close_nums, jodi_list)
 
 
 def morning_broadcast():
@@ -461,5 +474,5 @@ scheduler.add_job(
 )
 scheduler.start()
 
-print("Daily 5 Open | Close | Jodi Bot is running!")
+print("Daily 5 Open | Jodi Bot is running!")
 bot.infinity_polling(skip_pending=True)
