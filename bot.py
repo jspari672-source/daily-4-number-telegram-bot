@@ -39,33 +39,60 @@ OPEN_DIGITS = list(range(10))
 CLOSE_DIGITS = list(range(10))
 ALL_JODIS = [f"{o}{c}" for o in OPEN_DIGITS for c in CLOSE_DIGITS]
 
-# Recent Chart History (latest result at the end: 22-12-2026 = "92")
+# Recent Chart History (latest result at the end: 23-12-2026 = "73")
 CHART_HISTORY = [
     "78", "92", "30", "92", "69", "65",
     "79", "39", "67", "71", "74", "80",
     "56", "63", "11", "45", "37", "82",
     "31", "67", "01", "77", "74", "66",
     "62", "50", "84", "62", "83", "99",
-    "46", "92", "73", 
+    "46", "92", "73",
 ]
 
 # Aaj (23-12-2026) ke diye hue 5 Open (no-repeat rotation ke liye)
 LAST_GIVEN_OPEN = [0, 2, 3, 7, 9]
 
 
-def calculate_balanced_open(chart_history, last_given_open=None, lookback=18):
-    recent_opens = [int(r[0]) for r in chart_history[-lookback:] if len(r) == 2 and r.isdigit()]
+def calculate_balanced_open(chart_history, last_given_open=None, lookback=24):
+    # Sirf pichle 4 week (lagbhag 24 results) ka fresh data lo
+    recent_history = [r for r in chart_history[-lookback:] if len(r) == 2 and r.isdigit()]
+    recent_opens = [int(r[0]) for r in recent_history]
     freq = Counter(recent_opens)
+
+    # Har digit ka gap nikalo (kitne din se Open nahi aaya)
+    last_seen_gap = {}
+    for d in range(10):
+        gap = len(recent_opens)
+        for i, val in enumerate(reversed(recent_opens)):
+            if val == d:
+                gap = i
+                break
+        last_seen_gap[d] = gap
+
+    # Kal ka actual Open digit
+    last_actual_open = recent_opens[-1] if recent_opens else None
 
     candidates = []
     for d in range(10):
-        score = freq.get(d, 0)
-        if last_given_open and d in last_given_open:
-            score += 2
-        candidates.append((score, d))
+        # 1. Frequency score (jo kam aaya uska score kam = pehle select hoga)
+        score = freq.get(d, 0) * 1.5
 
-    candidates.sort(key=lambda x: (x[0], x[1]))
-    return sorted([d for _, d in candidates[:DAILY_COUNT]])
+        # 2. Gap bonus (jo zyada din se miss hai uska score ghatao = upar lao)
+        score -= last_seen_gap[d] * 0.4
+
+        # 3. Strong anti-repeat penalty (kal diye hue 5 Open ko repeat mat karo)
+        if last_given_open and d in last_given_open:
+            score += 4.0
+
+        # 4. Kal ke actual result Open digit ko bhi halka avoid karo
+        if last_actual_open is not None and d == last_actual_open:
+            score += 2.0
+
+        candidates.append((score, last_seen_gap[d], d))
+
+    # Best 5 digits select karo aur order clean rakho
+    candidates.sort(key=lambda x: (x[0], -x[1], x[2]))
+    return sorted([d for _, _, d in candidates[:DAILY_COUNT]])
 
 
 # ==================================
@@ -174,15 +201,15 @@ def get_numbers(day=None):
 
     history_list = get_full_history()
 
-    # 5 Unique Balanced & Non-Repeating Open Digits
-    open_nums = calculate_balanced_open(history_list, last_given_open=exclude_open, lookback=18)
+    # 5 Unique Balanced, Gap-Aware & Non-Repeating Open Digits
+    open_nums = calculate_balanced_open(history_list, last_given_open=exclude_open, lookback=24)
 
     # Close fallback = same 5 Open digits
     close_nums = list(open_nums)
 
     # 5 Matching Jodi (First digit = Open, Second digit = shuffled Close pool)
     close_freq = {n: 0 for n in CLOSE_DIGITS}
-    for jodi in history_list:
+    for jodi in history_list[-24:]:
         if len(jodi) == 2 and jodi.isdigit():
             close_freq[int(jodi[1])] += 1
 
