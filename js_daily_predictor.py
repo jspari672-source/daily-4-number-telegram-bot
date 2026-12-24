@@ -41,8 +41,6 @@ CHART_HISTORY = [
     "46", "92", "73", "60",
 ]
 
-LAST_GIVEN_OPEN = [0, 1, 2, 4, 5]
-
 
 # ==================================
 # ADVANCED STATISTICAL ENGINE
@@ -53,27 +51,13 @@ def get_recent_history(history_list, lookback=24):
 
 
 def calculate_markov_chain(recent_opens):
-    """Markov Chain: pichhle digit ke baad kaunsa digit aata hai"""
     transition = defaultdict(lambda: defaultdict(int))
     for i in range(len(recent_opens) - 1):
-        cur = recent_opens[i]
-        nxt = recent_opens[i + 1]
-        transition[cur][nxt] += 1
+        transition[recent_opens[i]][recent_opens[i + 1]] += 1
     return transition
 
 
-def calculate_transition_matrix(history_list):
-    """00-99 Transition Matrix"""
-    matrix = defaultdict(int)
-    for i in range(len(history_list) - 1):
-        cur = history_list[i]
-        nxt = history_list[i + 1]
-        matrix[(cur, nxt)] += 1
-    return matrix
-
-
 def calculate_hot_cold_overdue(recent_opens):
-    """Hot/Cold/Overdue analysis"""
     freq = Counter(recent_opens)
     hot = sorted(freq.items(), key=lambda x: -x[1])[:3]
     cold = sorted(freq.items(), key=lambda x: x[1])[:3]
@@ -89,33 +73,10 @@ def calculate_hot_cold_overdue(recent_opens):
     return {"hot": hot, "cold": cold, "overdue": overdue, "freq": freq, "gap": last_seen}
 
 
-def calculate_sum_balance(history_list):
-    """Open+Close sum distribution"""
-    sums = []
-    for j in history_list:
-        if len(j) == 2 and j.isdigit():
-            sums.append(int(j[0]) + int(j[1]))
-    return Counter(sums)
-
-
-def calculate_odd_even_balance(history_list):
-    """Odd/Even balance"""
-    odd_open, even_open = 0, 0
-    for j in history_list:
-        if len(j) == 2 and j.isdigit():
-            if int(j[0]) % 2 == 0:
-                even_open += 1
-            else:
-                odd_open += 1
-    return {"odd": odd_open, "even": even_open}
-
-
 def backtest_algorithm(history_list, lookback=30):
-    """Backtest: pichhle 30 din mein kitne Open pass hue"""
     if len(history_list) < 10:
         return {"tested": 0, "hits": 0, "accuracy": 0}
-    hits = 0
-    tested = 0
+    hits, tested = 0, 0
     for i in range(10, len(history_list)):
         past = history_list[:i]
         actual = history_list[i]
@@ -134,23 +95,18 @@ def backtest_algorithm(history_list, lookback=30):
 
 
 def calculate_confidence_scores(recent_opens, markov, hot_cold, last_actual_open):
-    """Har digit ka confidence score (0-100)"""
     scores = {}
     for d in OPEN_DIGITS:
         score = 0
-        # 1. Frequency (kam aaya = zyada score)
         freq = hot_cold["freq"].get(d, 0)
         score += max(0, 20 - freq * 3)
-        # 2. Gap (jitne din se miss, utna score)
         gap = hot_cold["gap"].get(d, 0)
         score += min(25, gap * 3)
-        # 3. Markov chain (pichhle digit ke baad iska chance)
         if last_actual_open is not None:
-            markov_prob = markov.get(last_actual_open, {}).get(d, 0)
-            total_trans = sum(markov.get(last_actual_open, {}).values())
-            if total_trans > 0:
-                score += (markov_prob / total_trans) * 30
-        # 4. Anti-repeat
+            mp = markov.get(last_actual_open, {}).get(d, 0)
+            tt = sum(markov.get(last_actual_open, {}).values())
+            if tt > 0:
+                score += (mp / tt) * 30
         if last_actual_open is not None and d == last_actual_open:
             score -= 10
         scores[d] = round(max(0, min(100, score)), 1)
@@ -174,12 +130,11 @@ def calculate_balanced_open(chart_history, last_given_open=None, lookback=24):
             score += 2.2
         if last_actual_open is not None and d == last_actual_open:
             score += 1.5
-        # Markov bonus
         if last_actual_open is not None:
-            markov_prob = markov.get(last_actual_open, {}).get(d, 0)
-            total_trans = sum(markov.get(last_actual_open, {}).values())
-            if total_trans > 0:
-                score += (markov_prob / total_trans) * 3.0
+            mp = markov.get(last_actual_open, {}).get(d, 0)
+            tt = sum(markov.get(last_actual_open, {}).values())
+            if tt > 0:
+                score += (mp / tt) * 3.0
         candidates.append((score, -gap, d))
 
     candidates.sort(key=lambda x: (x[0], x[1], x[2]))
@@ -196,28 +151,13 @@ def connect_db():
 
 def init_db():
     with connect_db() as con:
-        con.execute("""
-            CREATE TABLE IF NOT EXISTS subscribers (
-                chat_id INTEGER PRIMARY KEY,
-                chat_type TEXT,
-                active INTEGER DEFAULT 1
-            )
-        """)
-        con.execute("""
-            CREATE TABLE IF NOT EXISTS daily_numbers (
-                day TEXT PRIMARY KEY,
-                numbers TEXT NOT NULL,
-                closes TEXT,
-                jodis TEXT,
-                confidence TEXT
-            )
-        """)
-        con.execute("""
-            CREATE TABLE IF NOT EXISTS real_results (
-                day TEXT PRIMARY KEY,
-                jodi TEXT NOT NULL
-            )
-        """)
+        con.execute("""CREATE TABLE IF NOT EXISTS subscribers (
+            chat_id INTEGER PRIMARY KEY, chat_type TEXT, active INTEGER DEFAULT 1)""")
+        con.execute("""CREATE TABLE IF NOT EXISTS daily_numbers (
+            day TEXT PRIMARY KEY, numbers TEXT NOT NULL,
+            closes TEXT, jodis TEXT, confidence TEXT)""")
+        con.execute("""CREATE TABLE IF NOT EXISTS real_results (
+            day TEXT PRIMARY KEY, jodi TEXT NOT NULL)""")
         cols = [r[1] for r in con.execute("PRAGMA table_info(daily_numbers)").fetchall()]
         if "closes" not in cols:
             con.execute("ALTER TABLE daily_numbers ADD COLUMN closes TEXT")
@@ -254,6 +194,16 @@ def get_last_real_jodi():
     return "24-12-2026", CHART_HISTORY[-1]
 
 
+def get_last_given_open():
+    """Kal ke diye hue Open digits database se fetch karein (automatic)"""
+    prev_day = yesterday_key(today_key())
+    with connect_db() as con:
+        row = con.execute("SELECT numbers FROM daily_numbers WHERE day=?", (prev_day,)).fetchone()
+        if row and row[0]:
+            return [int(x) for x in row[0].split(",") if x.strip().isdigit()]
+    return []
+
+
 def get_numbers(day=None):
     day = day or today_key()
     with connect_db() as con:
@@ -265,7 +215,8 @@ def get_numbers(day=None):
             confidence = row[3] or ""
             return open_nums, close_nums, jodi_list, confidence
 
-    exclude_open = set(LAST_GIVEN_OPEN)
+    # Automatic: kal ke diye hue Open database se fetch
+    exclude_open = set(get_last_given_open())
     exclude_close = set()
     with connect_db() as con:
         prev_row = con.execute("SELECT numbers, closes FROM daily_numbers WHERE day=?", (yesterday_key(day),)).fetchone()
@@ -290,7 +241,6 @@ def get_numbers(day=None):
     open_nums = calculate_balanced_open(history_list, last_given_open=exclude_open, lookback=24)
     close_nums = list(open_nums)
 
-    # Jodi with Markov
     close_freq = {n: 0 for n in CLOSE_DIGITS}
     for jodi in history_list[-24:]:
         if len(jodi) == 2 and jodi.isdigit():
@@ -306,11 +256,10 @@ def get_numbers(day=None):
 
     conf_str = ",".join(f"{d}:{confidence_scores.get(d,0)}" for d in open_nums)
     with connect_db() as con:
-        con.execute("""
-            INSERT OR REPLACE INTO daily_numbers(day, numbers, closes, jodis, confidence)
-            VALUES(?,?,?,?,?)
-        """, (day, ",".join(map(str, open_nums)), ",".join(map(str, close_nums)),
-              ",".join(jodi_list), conf_str))
+        con.execute("""INSERT OR REPLACE INTO daily_numbers(day, numbers, closes, jodis, confidence)
+                       VALUES(?,?,?,?,?)""",
+                    (day, ",".join(map(str, open_nums)), ",".join(map(str, close_nums)),
+                     ",".join(jodi_list), conf_str))
 
     return open_nums, close_nums, jodi_list, conf_str
 
@@ -339,11 +288,10 @@ def is_available():
 
 def add_subscriber(chat):
     with connect_db() as con:
-        con.execute("""
-            INSERT INTO subscribers(chat_id, chat_type, active)
-            VALUES(?,?,1)
-            ON CONFLICT(chat_id) DO UPDATE SET active=1, chat_type=excluded.chat_type
-        """, (chat.id, chat.type))
+        con.execute("""INSERT INTO subscribers(chat_id, chat_type, active)
+                       VALUES(?,?,1)
+                       ON CONFLICT(chat_id) DO UPDATE SET active=1, chat_type=excluded.chat_type""",
+                    (chat.id, chat.type))
 
 
 def remove_subscriber(chat_id):
@@ -362,8 +310,7 @@ def get_subscribers():
 
 def send_to_all(message):
     subscribers = get_subscribers()
-    success = 0
-    failed = 0
+    success, failed = 0, 0
     for (chat_id,) in subscribers:
         try:
             bot.send_message(chat_id, message)
@@ -534,7 +481,9 @@ def save_result(message):
     day = today_key()
     with connect_db() as con:
         con.execute("INSERT OR REPLACE INTO real_results(day, jodi) VALUES(?,?)", (day, jodi))
-    bot.reply_to(message, f"✅ Result saved: {day} → {jodi}")
+    bot.reply_to(message, f"✅ Result saved: {day} → {jodi}\n\n"
+                          f"📌 Open: {jodi[0]} | Close: {jodi[1]}\n"
+                          f"🤖 Analysis automatically update ho gaya!")
 
 
 @bot.message_handler(commands=["sendnow"])
