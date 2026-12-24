@@ -50,18 +50,21 @@ CHART_HISTORY = [
 ]
 
 # Aaj (23-12-2026) ke diye hue 5 Open (no-repeat rotation ke liye)
-LAST_GIVEN_OPEN = [1, 2, 3, 7, 9]
+LAST_GIVEN_OPEN = [0, 2, 3, 7, 9]
 
 
 def calculate_balanced_open(chart_history, last_given_open=None, lookback=24):
-    # Sirf pichle 4 week (lagbhag 24 results) ka fresh data lo
+    # Saare 10 digits: 1 se 9 aur 0
+    ALL_DIGITS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0]
+
+    # Sirf pichle 4 week (24 results) ka fresh data
     recent_history = [r for r in chart_history[-lookback:] if len(r) == 2 and r.isdigit()]
     recent_opens = [int(r[0]) for r in recent_history]
     freq = Counter(recent_opens)
 
     # Har digit ka gap nikalo (kitne din se Open nahi aaya)
     last_seen_gap = {}
-    for d in range(10):
+    for d in ALL_DIGITS:
         gap = len(recent_opens)
         for i, val in enumerate(reversed(recent_opens)):
             if val == d:
@@ -69,28 +72,27 @@ def calculate_balanced_open(chart_history, last_given_open=None, lookback=24):
                 break
         last_seen_gap[d] = gap
 
-    # Kal ka actual Open digit
     last_actual_open = recent_opens[-1] if recent_opens else None
 
     candidates = []
-    for d in range(10):
-        # 1. Frequency score (jo kam aaya uska score kam = pehle select hoga)
-        score = freq.get(d, 0) * 1.5
+    for d in ALL_DIGITS:
+        # 1. Frequency score (kam aaya = better)
+        score = freq.get(d, 0) * 1.4
 
-        # 2. Gap bonus (jo zyada din se miss hai uska score ghatao = upar lao)
-        score -= last_seen_gap[d] * 0.4
+        # 2. Gap bonus (jitne din se miss hai, utna strong chance)
+        score -= last_seen_gap[d] * 0.6
 
-        # 3. Strong anti-repeat penalty (kal diye hue 5 Open ko repeat mat karo)
+        # 3. Flexible anti-repeat (normally alag 5 dega, par strong gap ho to wapas de sakta hai)
         if last_given_open and d in last_given_open:
-            score += 4.0
+            score += 2.2
 
-        # 4. Kal ke actual result Open digit ko bhi halka avoid karo
+        # 4. Kal ke actual result digit ko halka avoid
         if last_actual_open is not None and d == last_actual_open:
-            score += 2.0
+            score += 1.5
 
         candidates.append((score, last_seen_gap[d], d))
 
-    # Best 5 digits select karo aur order clean rakho
+    # Best 5 digits select karo aur clean order mein return karo
     candidates.sort(key=lambda x: (x[0], -x[1], x[2]))
     return sorted([d for _, _, d in candidates[:DAILY_COUNT]])
 
@@ -201,7 +203,7 @@ def get_numbers(day=None):
 
     history_list = get_full_history()
 
-    # 5 Unique Balanced, Gap-Aware & Non-Repeating Open Digits
+    # 5 Unique Balanced, Gap-Aware & Flexible Non-Repeating Open Digits
     open_nums = calculate_balanced_open(history_list, last_given_open=exclude_open, lookback=24)
 
     # Close fallback = same 5 Open digits
