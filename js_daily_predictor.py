@@ -22,7 +22,7 @@ ADMIN_IDS = {
 
 bot = telebot.TeleBot(TOKEN)
 TZ = ZoneInfo("Asia/Kolkata")
-DB = "algo_bot.db"
+DB =  "js_advance_bot.db"
 DAILY_COUNT = 5
 
 logging.basicConfig(level=logging.INFO)
