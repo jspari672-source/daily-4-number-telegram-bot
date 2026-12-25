@@ -46,11 +46,11 @@ CHART_HISTORY = [
     "56", "63", "11", "45", "37", "82",
     "31", "67", "01", "77", "74", "66",
     "62", "50", "84", "62", "83", "99",
-    "46", "92", "73", "60",
+    "46", "92", "73", "60", "62",
 ]
 
 # Aaj (23-12-2026) ke diye hue 5 Open (no-repeat rotation ke liye)
-LAST_GIVEN_OPEN = [0, 1, 2, 4, 5]
+LAST_GIVEN_OPEN = [5, 1, 2, 3, 0]
 
 
 def calculate_balanced_open(chart_history, last_given_open=None, lookback=24):
@@ -164,7 +164,7 @@ def get_last_real_jodi():
         ).fetchone()
         if row:
             return row[0], row[1]
-    return "24-12-2026", CHART_HISTORY[-1]
+    return "25-12-2026", CHART_HISTORY[-1]
 
 
 def get_numbers(day=None):
