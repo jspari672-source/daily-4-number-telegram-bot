@@ -39,7 +39,7 @@ OPEN_DIGITS = list(range(10))
 CLOSE_DIGITS = list(range(10))
 ALL_JODIS = [f"{o}{c}" for o in OPEN_DIGITS for c in CLOSE_DIGITS]
 
-# Recent Chart History (latest result at the end: 23-12-2026 = "73")
+# Recent Chart History (latest result at the end: 25-12-2026 = "62")
 CHART_HISTORY = [
     "78", "92", "30", "92", "69", "65",
     "79", "39", "67", "71", "74", "80",
@@ -49,7 +49,7 @@ CHART_HISTORY = [
     "46", "92", "73", "60", "62",
 ]
 
-# Aaj (23-12-2026) ke diye hue 5 Open (no-repeat rotation ke liye)
+# Kal ke diye hue 5 Open (yeh 5 digits aaj bilkul repeat nahi honge)
 LAST_GIVEN_OPEN = [5, 1, 2, 3, 0]
 
 
@@ -82,9 +82,9 @@ def calculate_balanced_open(chart_history, last_given_open=None, lookback=24):
         # 2. Gap bonus (jitne din se miss hai, utna strong chance)
         score -= last_seen_gap[d] * 0.6
 
-        # 3. Flexible anti-repeat (normally alag 5 dega, par strong gap ho to wapas de sakta hai)
+        # 3. STRICT anti-repeat: kal wale 5 digits bilkul repeat nahi honge
         if last_given_open and d in last_given_open:
-            score += 2.2
+            score += 100.0
 
         # 4. Kal ke actual result digit ko halka avoid
         if last_actual_open is not None and d == last_actual_open:
@@ -203,7 +203,7 @@ def get_numbers(day=None):
 
     history_list = get_full_history()
 
-    # 5 Unique Balanced, Gap-Aware & Flexible Non-Repeating Open Digits
+    # 5 Unique Balanced, Gap-Aware & Strict Non-Repeating Open Digits
     open_nums = calculate_balanced_open(history_list, last_given_open=exclude_open, lookback=24)
 
     # Close fallback = same 5 Open digits
