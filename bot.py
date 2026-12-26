@@ -50,7 +50,7 @@ CHART_HISTORY = [
 ]
 
 # Kal ke diye hue 5 Open (yeh 5 digits aaj bilkul repeat nahi honge)
-LAST_GIVEN_OPEN = [5, 1, 2, 3, 0]
+LAST_GIVEN_OPEN = [4, 6, 7, 8, 9]
 
 
 def calculate_balanced_open(chart_history, last_given_open=None, lookback=24):
