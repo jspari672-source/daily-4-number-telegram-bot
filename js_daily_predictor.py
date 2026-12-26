@@ -197,7 +197,7 @@ def get_last_real_jodi():
         row = con.execute("SELECT day, jodi FROM real_results ORDER BY day DESC LIMIT 1").fetchone()
         if row:
             return row[0], row[1]
-    return "25-12-2026", CHART_HISTORY[-1]
+    return "26-12-2026", CHART_HISTORY[-1]
 
 
 def get_last_given_open():
