@@ -164,7 +164,7 @@ def get_last_real_jodi():
         ).fetchone()
         if row:
             return row[0], row[1]
-    return "25-12-2026", CHART_HISTORY[-1]
+    return "26-12-2026", CHART_HISTORY[-1]
 
 
 def get_numbers(day=None):
