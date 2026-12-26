@@ -22,7 +22,7 @@ ADMIN_IDS = {
 
 bot = telebot.TeleBot(TOKEN)
 TZ = ZoneInfo("Asia/Kolkata")
-DB =  "js_advance_bot.db"
+DB = "js_advance_bot.db"
 DAILY_COUNT = 5
 
 logging.basicConfig(level=logging.INFO)
@@ -40,6 +40,9 @@ CHART_HISTORY = [
     "62", "50", "84", "62", "83", "99",
     "46", "92", "73", "60", "62",
 ]
+
+# Kal ke diye hue 5 Open (strict no-repeat ke liye)
+LAST_GIVEN_OPEN = [0, 1, 2, 3, 5]
 
 
 # ==================================
@@ -126,15 +129,18 @@ def calculate_balanced_open(chart_history, last_given_open=None, lookback=24):
         freq = hot_cold["freq"].get(d, 0)
         gap = hot_cold["gap"].get(d, 0)
         score = freq * 1.4 - gap * 0.6
+
+        # STRICT anti-repeat: kal wale 5 digits bilkul repeat nahi honge
         if last_given_open and d in last_given_open:
-            score += 2.2
+            score += 100.0
+
         if last_actual_open is not None and d == last_actual_open:
             score += 1.5
         if last_actual_open is not None:
             mp = markov.get(last_actual_open, {}).get(d, 0)
             tt = sum(markov.get(last_actual_open, {}).values())
             if tt > 0:
-                score += (mp / tt) * 3.0
+                score -= (mp / tt) * 3.0
         candidates.append((score, -gap, d))
 
     candidates.sort(key=lambda x: (x[0], x[1], x[2]))
@@ -191,11 +197,11 @@ def get_last_real_jodi():
         row = con.execute("SELECT day, jodi FROM real_results ORDER BY day DESC LIMIT 1").fetchone()
         if row:
             return row[0], row[1]
-    return "24-12-2026", CHART_HISTORY[-1]
+    return "25-12-2026", CHART_HISTORY[-1]
 
 
 def get_last_given_open():
-    """Kal ke diye hue Open digits database se fetch karein (automatic)"""
+    """Kal ke diye hue Open digits database se fetch karein"""
     prev_day = yesterday_key(today_key())
     with connect_db() as con:
         row = con.execute("SELECT numbers FROM daily_numbers WHERE day=?", (prev_day,)).fetchone()
@@ -215,8 +221,8 @@ def get_numbers(day=None):
             confidence = row[3] or ""
             return open_nums, close_nums, jodi_list, confidence
 
-    # Automatic: kal ke diye hue Open database se fetch
-    exclude_open = set(get_last_given_open())
+    # Strict no-repeat: LAST_GIVEN_OPEN + database ke pichle din ke Open
+    exclude_open = set(LAST_GIVEN_OPEN) | set(get_last_given_open())
     exclude_close = set()
     with connect_db() as con:
         prev_row = con.execute("SELECT numbers, closes FROM daily_numbers WHERE day=?", (yesterday_key(day),)).fetchone()
