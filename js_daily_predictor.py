@@ -39,11 +39,207 @@ CHART_HISTORY = [
     "31", "67", "01", "77", "74", "66",
     "62", "50", "84", "62", "83", "99",
     "46", "92", "73", "60", "62", "04",
-    "56",
+    "56", "23",
 ]
 
 # Kal ke diye hue 5 Open (strict no-repeat ke liye)
-LAST_GIVEN_OPEN = [0, 1, 2, 3, 5]
+LAST_GIVEN_OPEN = [4, 6, 7, 8, 9]
+
+
+# ==================================
+# LIFETIME TRICKS & CHARTS ENGINE
+# ==================================
+
+def rashi(d):
+    return (d + 5) % 10
+
+
+DAYFIX_CHART = {
+    0: ["89", "84", "82", "87", "34", "35"],  # Monday
+    1: ["06", "07", "08", "09", "10"],        # Tuesday
+    2: ["60", "61", "65", "66", "69"],        # Wednesday
+    3: ["71", "73", "77", "79", "74"],        # Thursday
+    4: ["21", "25", "24", "28", "27"],        # Friday
+    5: ["94", "95", "98", "97"],              # Saturday
+    6: ["51", "50", "54", "58", "57", "55"],  # Sunday
+}
+
+LIFETIME_MATRIX_CHART = {
+    "76": [3, 1, 0, 9],
+    "39": [4, 3, 6, 7],
+    "48": [2, 1, 4, 5],
+}
+
+FINAL_ANK_CHART = {
+    2: [3, 1, 6, 7],
+    8: [5, 4, 1, 9],
+}
+
+FIXED_BAHAR_7 = [2, 3, 4, 6, 7, 8, 9]
+
+
+def get_dayfix_jodis(dt=None):
+    base = dt or datetime.now(TZ)
+    jodis = DAYFIX_CHART.get(base.weekday(), [])
+    with_palti = []
+    for j in jodis:
+        if j not in with_palti:
+            with_palti.append(j)
+        p = j[::-1]
+        if p not in with_palti:
+            with_palti.append(p)
+    return with_palti
+
+
+def get_datefix_haruf(dt=None):
+    base = dt or datetime.now(TZ)
+    d = base.day
+    if 1 <= d <= 3:
+        return "4"
+    elif 4 <= d <= 6:
+        return "1"
+    elif 7 <= d <= 9:
+        return "0"
+    elif 10 <= d <= 12:
+        return "8"
+    elif 13 <= d <= 15:
+        return "2"
+    elif 16 <= d <= 18:
+        return "7"
+    elif 19 <= d <= 21:
+        return "9"
+    elif 22 <= d <= 24:
+        return "7"
+    elif 25 <= d <= 27:
+        return "4"
+    elif 28 <= d <= 30:
+        return "8"
+    return None
+
+
+def get_jodi_total(jodi):
+    return (int(jodi[0]) + int(jodi[1])) % 10
+
+
+def get_jodi_difference(jodi):
+    return (int(jodi[1]) - int(jodi[0])) % 10
+
+
+def get_otc_plus4_trick(jodi):
+    if len(jodi) != 2 or not jodi.isdigit():
+        return []
+    o, c = int(jodi[0]), int(jodi[1])
+    total = (o + c + 4) % 10
+    return [total, rashi(total)]
+
+
+def get_andar_haruf_tricks(jodi):
+    if len(jodi) != 2 or not jodi.isdigit():
+        return {}
+    o, c = int(jodi[0]), int(jodi[1])
+    total = (o + c) % 10
+    p1, m1, p2 = (c + 1) % 10, (c - 1) % 10, (c + 2) % 10
+    g1, g2 = (total + 1) % 10, (total + 2) % 10
+    return {
+        "fixed": [3, 4, 8, 9],
+        "bahar_pm1": [p1, rashi(p1), m1, rashi(m1)],
+        "bahar_p1p2": [p1, rashi(p1), p2, rashi(p2)],
+        "sum_p1p2": [g1, rashi(g1), g2, rashi(g2)],
+    }
+
+
+def get_bahar_haruf_tricks(jodi):
+    if len(jodi) != 2 or not jodi.isdigit():
+        return {}
+    o, c = int(jodi[0]), int(jodi[1])
+    a2, a3 = (o + 2) % 10, (o + 3) % 10
+    b1, b2 = (c + 1) % 10, (c + 2) % 10
+    return {
+        "fixed": [0, 5, 2, 7],
+        "andar_p2p3": [a2, rashi(a2), a3, rashi(a3)],
+        "bahar_p1p2": [b1, rashi(b1), b2, rashi(b2)],
+        "bahar_same_p1": [c, rashi(c), b1, rashi(b1)],
+    }
+
+
+def get_24_jodi_tricks(jodi, dt=None):
+    if len(jodi) != 2 or not jodi.isdigit():
+        return {}
+    o, c = int(jodi[0]), int(jodi[1])
+    base = dt or datetime.now(TZ)
+
+    andar_fix = [3, 4, 8, 9]
+    bahar_6 = [(c + i) % 10 for i in (1, 2, 3, -1, -2, -3)]
+    trick1 = [f"{a}{b}" for a in andar_fix for b in bahar_6]
+
+    andar_6 = [(o + i) % 10 for i in (-1, -2, -3, 1, 2, 3)]
+    bahar_fix = [0, 5, 2, 7]
+    trick2 = [f"{a}{b}" for a in andar_6 for b in bahar_fix]
+
+    d_plus1 = (base.day + 1) % 10
+    prev3 = [(d_plus1 - i) % 10 for i in (1, 2, 3)]
+    trick3_base = [f"{d_plus1}{p}" for p in prev3]
+
+    trick4_seedhi = [f"{c}{(c + i) % 10}" for i in range(1, 7)]
+    return {
+        "trick1_24": trick1,
+        "trick2_24": trick2,
+        "trick3_base": trick3_base,
+        "trick4_seq": trick4_seedhi,
+    }
+
+
+def get_16_jodi_haruf_trick1(jodi):
+    if len(jodi) != 2 or not jodi.isdigit():
+        return {}
+    main_digit = (int(jodi[1]) + 1) % 10
+    return {
+        "main_digit": main_digit,
+        "jodis": [f"{main_digit}{i}" for i in range(10)],
+        "support_haruf": rashi(main_digit),
+    }
+
+
+def get_fbad_gbad_6_haruf(jodi):
+    if len(jodi) != 2 or not jodi.isdigit():
+        return {}
+    o = int(jodi[0])
+    return {
+        "backward_6": [(o - i) % 10 for i in range(6)],
+        "forward_6": [(o + i) % 10 for i in range(6)],
+        "fixed_bahar_7": FIXED_BAHAR_7,
+    }
+
+
+def format_tricks_summary(last_jodi, dt=None):
+    base = dt or datetime.now(TZ)
+    dayfix = get_dayfix_jodis(base)
+    datefix = get_datefix_haruf(base)
+    total = get_jodi_total(last_jodi)
+    diff = get_jodi_difference(last_jodi)
+    otc4 = get_otc_plus4_trick(last_jodi)
+    andar = get_andar_haruf_tricks(last_jodi)
+    bahar = get_bahar_haruf_tricks(last_jodi)
+    t16 = get_16_jodi_haruf_trick1(last_jodi)
+    fg = get_fbad_gbad_6_haruf(last_jodi)
+    matrix = LIFETIME_MATRIX_CHART.get(last_jodi)
+
+    lines = [
+        f"📌 Dayfix (With Palti): {', '.join(dayfix)}",
+    ]
+    if datefix:
+        lines.append(f"📌 Datefix Haruf (A/B): {datefix}{datefix}{datefix}")
+    lines.extend([
+        f"📌 Jodi Total: {total} | Diff: {diff}",
+        f"📌 OTC (+4 Trick): {', '.join(map(str, otc4))}",
+        f"📌 Andar Haruf (B±1): {', '.join(map(str, andar.get('bahar_pm1', [])))}",
+        f"📌 Bahar Haruf (A+2/+3): {', '.join(map(str, bahar.get('andar_p2p3', [])))}",
+        f"📌 16-Jodi Main ({t16.get('main_digit')}): {t16.get('main_digit')}0-{t16.get('main_digit')}9 (Supp: {t16.get('support_haruf')})",
+        f"📌 6-Haruf Back/Fwd: {','.join(map(str, fg.get('backward_6', [])))} | {','.join(map(str, fg.get('forward_6', [])))}",
+    ])
+    if matrix:
+        lines.append(f"📌 Matrix Chart ({last_jodi}): {', '.join(map(str, matrix))}")
+    return "\n".join(lines)
 
 
 # ==================================
@@ -131,7 +327,6 @@ def calculate_balanced_open(chart_history, last_given_open=None, lookback=24):
         gap = hot_cold["gap"].get(d, 0)
         score = freq * 1.4 - gap * 0.6
 
-        # STRICT anti-repeat: kal wale 5 digits bilkul repeat nahi honge
         if last_given_open and d in last_given_open:
             score += 100.0
 
@@ -202,7 +397,6 @@ def get_last_real_jodi():
 
 
 def get_last_given_open():
-    """Kal ke diye hue Open digits database se fetch karein"""
     prev_day = yesterday_key(today_key())
     with connect_db() as con:
         row = con.execute("SELECT numbers FROM daily_numbers WHERE day=?", (prev_day,)).fetchone()
@@ -222,7 +416,6 @@ def get_numbers(day=None):
             confidence = row[3] or ""
             return open_nums, close_nums, jodi_list, confidence
 
-    # Strict no-repeat: LAST_GIVEN_OPEN + database ke pichle din ke Open
     exclude_open = set(LAST_GIVEN_OPEN) | set(get_last_given_open())
     exclude_close = set()
     with connect_db() as con:
@@ -332,12 +525,14 @@ def daily_message():
     open_nums, close_nums, jodi_list, conf_str = get_numbers()
     last_day, last_jodi = get_last_real_jodi()
     bt = backtest_algorithm(get_full_history())
+    tricks_block = format_tricks_summary(last_jodi)
     return (
         "🎯 DAILY 5 OPEN | JODI BOT (ADVANCE)\n\n"
         f"📅 Date: {datetime.now(TZ).strftime('%d-%m-%Y')}\n"
         f"📌 Last Result ({last_day}): {last_jodi}\n"
         f"📊 Backtest: {bt['hits']}/{bt['tested']} ({bt['accuracy']}%)\n\n"
         f"{format_open_close_jodi(open_nums, close_nums, jodi_list, conf_str)}\n\n"
+        f"🧮 LIFETIME TRICKS SUMMARY:\n{tricks_block}\n\n"
         "✅ Open pass = STOP | Miss = Same 5 Close\n"
         "⏰ Time: Mon-Sat | 10:00 AM - 1:00 PM IST\n"
         "⚠️ Statistical analysis only — lottery is random.\n"
@@ -355,9 +550,10 @@ def start(message):
     bot.reply_to(
         message,
         "🎉 Welcome to Daily 5 Open + Jodi Bot (ADVANCE)!\n\n"
-        "Features: Markov Chain + Transition Matrix + Confidence Score + Backtest + Hot/Cold/Overdue\n\n"
+        "Features: Markov Chain + Confidence Score + Backtest + 11 Lifetime Tricks\n\n"
         "Commands:\n"
         "/today - Today's numbers\n"
+        "/tricks - Full Lifetime Tricks report\n"
         "/history - Last 7 days\n"
         "/chartstats - 00-99 chart & frequency\n"
         "/markov - Markov chain analysis\n"
@@ -377,6 +573,53 @@ def today(message):
         bot.reply_to(message, "⏳ Numbers 10:00 AM - 1:00 PM IST ke beech available honge.")
         return
     bot.reply_to(message, daily_message())
+
+
+@bot.message_handler(commands=["tricks"])
+def tricks_cmd(message):
+    last_day, last_jodi = get_last_real_jodi()
+    now = datetime.now(TZ)
+    andar = get_andar_haruf_tricks(last_jodi)
+    bahar = get_bahar_haruf_tricks(last_jodi)
+    t24 = get_24_jodi_tricks(last_jodi, now)
+    t16 = get_16_jodi_haruf_trick1(last_jodi)
+    fg = get_fbad_gbad_6_haruf(last_jodi)
+    dayfix = get_dayfix_jodis(now)
+    datefix = get_datefix_haruf(now) or "-"
+    otc4 = get_otc_plus4_trick(last_jodi)
+    matrix = LIFETIME_MATRIX_CHART.get(last_jodi)
+
+    msg = (
+        f"🧮 LIFETIME TRICKS REPORT\n"
+        f"📅 Date: {now.strftime('%d-%m-%Y')} | Based on ({last_day}): {last_jodi}\n\n"
+        f"1️⃣ Dayfix (With Palti): {', '.join(dayfix)}\n"
+        f"2️⃣ Datefix Haruf (A/B): {datefix}{datefix}{datefix}\n"
+        f"3️⃣ Jodi Total: {get_jodi_total(last_jodi)} | Diff: {get_jodi_difference(last_jodi)}\n"
+        f"4️⃣ OTC (+4 Trick): {', '.join(map(str, otc4))}\n\n"
+        f"5️⃣ Andar Side Haruf:\n"
+        f"   • Fixed: {', '.join(map(str, andar['fixed']))}\n"
+        f"   • Bahar ±1: {', '.join(map(str, andar['bahar_pm1']))}\n"
+        f"   • Bahar +1/+2: {', '.join(map(str, andar['bahar_p1p2']))}\n"
+        f"   • Sum +1/+2: {', '.join(map(str, andar['sum_p1p2']))}\n\n"
+        f"6️⃣ Bahar Side Haruf:\n"
+        f"   • Fixed: {', '.join(map(str, bahar['fixed']))}\n"
+        f"   • Andar +2/+3: {', '.join(map(str, bahar['andar_p2p3']))}\n"
+        f"   • Bahar +1/+2: {', '.join(map(str, bahar['bahar_p1p2']))}\n"
+        f"   • Bahar Same +1: {', '.join(map(str, bahar['bahar_same_p1']))}\n\n"
+        f"7️⃣ 24-Jodi Base:\n"
+        f"   • Date+1 Base: {', '.join(t24['trick3_base'])}\n"
+        f"   • Bahar Seq (6): {', '.join(t24['trick4_seq'])}\n\n"
+        f"8️⃣ 16-Jodi + Haruf:\n"
+        f"   • Main: {', '.join(t16['jodis'])}\n"
+        f"   • Support: {t16['support_haruf']}{t16['support_haruf']}{t16['support_haruf']}\n\n"
+        f"9️⃣ Fbad-Gbad 6-Haruf:\n"
+        f"   • Backward: {', '.join(map(str, fg['backward_6']))}\n"
+        f"   • Forward: {', '.join(map(str, fg['forward_6']))}\n"
+        f"   • Fixed Bahar (7): {', '.join(map(str, fg['fixed_bahar_7']))}\n"
+    )
+    if matrix:
+        msg += f"\n🔟 Matrix Chart ({last_jodi}): {', '.join(map(str, matrix))}"
+    bot.reply_to(message, msg)
 
 
 @bot.message_handler(commands=["history"])
@@ -458,7 +701,7 @@ def status(message):
         "⏰ Timezone: Asia/Kolkata\n"
         "📅 Days: Monday - Saturday\n"
         "🕙 Broadcast: 10:00 AM - 1:00 PM IST\n"
-        "🧠 Engines: Markov + Transition + Confidence + Backtest"
+        "🧠 Engines: Markov + Transition + Confidence + Backtest + 11 Lifetime Tricks"
     )
 
 
