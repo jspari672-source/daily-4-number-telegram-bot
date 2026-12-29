@@ -23,13 +23,6 @@ jobs:
         run: |
           pip install pyTelegramBotAPI apscheduler tzdata
 
-      - name: Run bot.py
-        env:
-          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
-          ADMIN_IDS: ${{ secrets.ADMIN_IDS }}
-        run: |
-          timeout 300 python bot.py || true
-
       - name: Run js_daily_predictor.py
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
