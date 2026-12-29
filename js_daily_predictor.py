@@ -52,7 +52,9 @@ LAST_GIVEN_OPEN = [4, 6, 7, 8, 9]
 
 def rashi(d):
     return (d + 5) % 10
-
+    
+# Fix 6-Digit OTC Group (3 Main + 3 Cut)
+FIX_OTC_GROUP = [1, 6, 3, 8, 0, 5]
 
 DAYFIX_CHART = {
     0: ["89", "84", "82", "87", "34", "35"],  # Monday
