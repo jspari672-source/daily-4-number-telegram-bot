@@ -39,11 +39,11 @@ CHART_HISTORY = [
     "31", "67", "01", "77", "74", "66",
     "62", "50", "84", "62", "83", "99",
     "46", "92", "73", "60", "62", "04",
-    "56", "23", "11",
+    "56", "23", "11", "08",
 ]
 
 # Kal ke diye hue 5 Open (strict no-repeat ke liye)
-LAST_GIVEN_OPEN = [0, 1, 2, 3, 5]
+LAST_GIVEN_OPEN = [2, 4, 6, 8, 0]
 
 
 # ==================================
@@ -395,7 +395,7 @@ def get_last_real_jodi():
         row = con.execute("SELECT day, jodi FROM real_results ORDER BY day DESC LIMIT 1").fetchone()
         if row:
             return row[0], row[1]
-    return "28-12-2026", CHART_HISTORY[-1]
+    return "31-12-2026", CHART_HISTORY[-1]
 
 
 def get_last_given_open():
